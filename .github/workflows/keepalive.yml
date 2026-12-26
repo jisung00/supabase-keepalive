@@ -1,21 +1,41 @@
 name: Keep Supabase Alive
+
 on:
   schedule:
-    - cron: '0 0 * * *'
+    - cron: '17 9 * * *'  # 每天 UTC 09:17 运行[reference:1]
   workflow_dispatch:
 
 jobs:
   ping:
     runs-on: ubuntu-latest
+    permissions:
+      issues: write  # 允许失败时创建 Issue
+
     steps:
       - name: Ping Project 1
         run: |
-          curl -s -o /dev/null -w "%{http_code}\n" "${{ secrets.PROJECT1_URL }}/rest/v1/keep_alive_test?select=id&limit=1" \
-          -H "apikey: ${{ secrets.PROJECT1_KEY }}" \
-          -H "Authorization: Bearer ${{ secrets.PROJECT1_KEY }}"
-          
-      -  name: Ping Project 2
-         run: |
-          curl -sS -o /dev/null -w "%{http_code}\n" \"${{ secrets.PROJECT2_URL }}/rest/v1/keep_alive_test?select=id&limit=1" \
-          -H "apikey: ${{ secrets.PROJECT2_KEY }}" \
-          -H "Authorization: Bearer ${{ secrets.PROJECT2_KEY }}"
+          curl -sS --fail --retry 5 --retry-all-errors --retry-delay 15 \
+            -o /dev/null -w "%{http_code}\n" \
+            "${{ secrets.PROJECT1_URL }}/rest/v1/keep_alive_test?select=id&limit=1" \
+            -H "apikey: ${{ secrets.PROJECT1_KEY }}" \
+            -H "Authorization: Bearer ${{ secrets.PROJECT1_KEY }}"
+
+      - name: Ping Project 2
+        run: |
+          curl -sS --fail --retry 5 --retry-all-errors --retry-delay 15 \
+            -o /dev/null -w "%{http_code}\n" \
+            "${{ secrets.PROJECT2_URL }}/rest/v1/keep_alive_test?select=id&limit=1" \
+            -H "apikey: ${{ secrets.PROJECT2_KEY }}" \
+            -H "Authorization: Bearer ${{ secrets.PROJECT2_KEY }}"
+
+      - name: Notify failure as GitHub Issue
+        if: failure()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            await github.rest.issues.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              title: `Supabase 保活失败 - ${new Date().toISOString()}`,
+              body: `保活脚本执行失败，请检查日志：\n${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`
+            })
